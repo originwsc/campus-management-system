@@ -1,0 +1,72 @@
+name: Python CI
+
+on:
+  push:
+    branches: [ "main", "develop", "feature/*", "release/*", "hotfix/*" ]
+  pull_request:
+    branches: [ "main", "develop" ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root123456
+          MYSQL_DATABASE: campus_db
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r backend/requirements.txt
+        pip install pytest pytest-cov flake8 black isort
+
+    - name: Lint with flake8
+      run: flake8 backend --count --statistics
+
+    - name: Check formatting with black
+      run: black --check backend
+
+    - name: Check import order with isort
+      run: isort --check-only --diff backend
+
+    - name: Wait for MySQL
+      run: sleep 15
+
+    - name: Initialize database
+      run: mysql -h 127.0.0.1 -u root -proot123456 campus_db < database/init.sql
+
+    - name: Run tests with coverage
+      env:
+        DB_HOST: 127.0.0.1
+        DB_USER: root
+        DB_PASSWORD: root123456
+        DB_NAME: campus_db
+        SECRET_KEY: test-secret-key
+      run: |
+        pytest backend/tests --cov=backend --cov-report=xml --cov-report=term
+        echo "Coverage report generated"
+
+    - name: Upload coverage to Codecov (optional)
+      uses: codecov/codecov-action@v4
+      with:
+        file: ./coverage.xml
+      continue-on-error: true
